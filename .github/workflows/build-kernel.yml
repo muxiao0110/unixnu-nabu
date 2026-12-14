@@ -54,7 +54,7 @@ jobs:
           # Upstream UniXNU was tried and rejected: its newer MIG path passes -mach_msg2 to
           # clang, and xnu-10063 needs the oldest iig behaviour or the reply-size metadata is
           # wrong and mig_init() trips. This snapshot is the tree the kernel actually builds on.
-          git clone --depth 1 https://github.com/Lux12138/UniXNU.git UniXNU
+          git clone --depth 1 https://github.com/UniXNU/UniXNU.git UniXNU
           cd UniXNU
           git submodule sync --recursive
           git submodule update --init --depth 1 --recursive || {
