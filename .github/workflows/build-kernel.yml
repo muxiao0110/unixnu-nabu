@@ -60,6 +60,10 @@ jobs:
           git submodule update --init --depth 1 --recursive || {
             echo "Some pinned submodule ref missing on remote; falling back to --remote for remaining submodules..."
             git submodule update --init --remote --depth 1 --recursive
+            git config user.name "ci"
+            git config user.email "ci@localhost"
+            git add -u
+            git commit -m "chore: repin missing submodule refs to remote head" || true
           }
 
       - name: Select defconfig
