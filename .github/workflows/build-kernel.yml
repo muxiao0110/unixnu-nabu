@@ -54,7 +54,7 @@ jobs:
           # Upstream UniXNU was tried and rejected: its newer MIG path passes -mach_msg2 to
           # clang, and xnu-10063 needs the oldest iig behaviour or the reply-size metadata is
           # wrong and mig_init() trips. This snapshot is the tree the kernel actually builds on.
-          git clone --depth 1 https://github.com/UniXNU/UniXNU.git UniXNU
+          git clone --depth 1 https://github.com/Lux12138/UniXNU.git UniXNU
           cd UniXNU
           git submodule sync --recursive
           git submodule update --init --depth 1 --recursive || {
@@ -84,9 +84,23 @@ jobs:
         run: cd UniXNU && ./unixnu tree
         timeout-minutes: 30
 
+      - name: Fix device patch sort order (apply offline-owner-* before 00*-nabu-*)
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("UniXNU/out/nabu/tree/scripts/build-xnu-4k-baseline.sh")
+          if p.exists():
+              s = p.read_text()
+              old = 'for PATCH in "$ROOT"/patches/xnu/*.patch "$ROOT"/kits/XnuPrelink/patches/*.patch; do'
+              new = 'for PATCH in "$ROOT"/patches/xnu/[a-y]*.patch "$ROOT"/patches/xnu/[0-9]*.patch "$ROOT"/patches/xnu/z*.patch "$ROOT"/kits/XnuPrelink/patches/*.patch; do\n  [ -f "$PATCH" ] || continue'
+              if old in s:
+                  p.write_text(s.replace(old, new, 1))
+                  print("Patched patch-order loop in", p)
+          PY
+
       - name: Inject GITHUB_TOKEN into API scripts
         run: |
-          cd UniXNU/out/nabu/ipados-17.7.11-21H461/nabu/tree
+          cd UniXNU/out/nabu/tree
           python3 - <<'PY'
           from pathlib import Path
           import os, glob
@@ -110,7 +124,7 @@ jobs:
 
       - name: Pre-cache XNU headers to /tmp (no API calls during build)
         run: |
-          cd UniXNU/out/nabu/ipados-17.7.11-21H461/nabu/tree
+          cd UniXNU/out/nabu/tree
           mkdir -p .cache/sources
           TAG="xnu-10063.121.3"
           TRUST_TAG="xnu-8796.101.5"
@@ -128,17 +142,17 @@ jobs:
             -o ".cache/sources/xnu-trustcache-$TSHORT.json"
           echo "=== cached json ==="
           ls -la .cache/sources/
-      # The reference checkout has to live outside out/nabu/ipados-17.7.11-21H461/nabu/tree: unixnu tree rebuilds that
+      # The reference checkout has to live outside out/nabu/tree: unixnu tree rebuilds that
       # directory, and a foreign directory inside it made the build fail with
       #   PermissionError: Operation not permitted: .../tree/refer/IOStorageFamily
       # The audit script resolves ROOT as parents[1] of its own path. Inside the build tree it
-      # is linked to out/nabu/ipados-17.7.11-21H461/nabu/tree/scripts/, so it reads out/nabu/ipados-17.7.11-21H461/nabu/tree/refer/IOStorageFamily;
+      # is linked to out/nabu/tree/scripts/, so it reads out/nabu/tree/refer/IOStorageFamily;
       # invoked from the device repository it reads UniXNU/refer/IOStorageFamily. Put a checkout
       # in both places rather than guessing which one runs.
       - name: Fetch IOStorageFamily (public Apple Darwin 23 source)
         run: |
-          mkdir -p UniXNU/refer UniXNU/out/nabu/ipados-17.7.11-21H461/nabu/tree/refer
-          for dir in UniXNU/refer/IOStorageFamily UniXNU/out/nabu/ipados-17.7.11-21H461/nabu/tree/refer/IOStorageFamily; do
+          mkdir -p UniXNU/refer UniXNU/out/nabu/tree/refer
+          for dir in UniXNU/refer/IOStorageFamily UniXNU/out/nabu/tree/refer/IOStorageFamily; do
             if [ ! -d "$dir/.git" ]; then
               rm -rf "$dir"
               git clone --filter=blob:none https://github.com/apple-oss-distributions/IOStorageFamily.git "$dir"
@@ -155,7 +169,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            UniXNU/out/nabu/ipados-17.7.11-21H461/nabu/tree/.cache/xnu-work/build
+            UniXNU/out/nabu/tree/.cache/xnu-work/build
           key: xnu-obj-${{ github.sha }}
           restore-keys: |
             xnu-obj-
@@ -174,19 +188,19 @@ jobs:
           # archives are what need the candidate this pass is creating.
           ./unixnu defconfig nabu_bootstrap_defconfig -D "$GITHUB_WORKSPACE"
           ./unixnu build kernel -D "$GITHUB_WORKSPACE"
-          if [ -f out/nabu/ipados-17.7.11-21H461/nabu/kernel/kernel.macho ]; then
-            mkdir -p out/nabu/ipados-17.7.11-21H461/nabu/tree/build/native-prelink
-            cp out/nabu/ipados-17.7.11-21H461/nabu/kernel/kernel.macho \
-               out/nabu/ipados-17.7.11-21H461/nabu/tree/build/native-prelink/native-owner-mobile-graphics-candidate.macho
-            cp out/nabu/ipados-17.7.11-21H461/nabu/kernel/kernel.json \
-               out/nabu/ipados-17.7.11-21H461/nabu/tree/build/native-prelink/native-owner-mobile-graphics-candidate.json
-            cp out/nabu/ipados-17.7.11-21H461/nabu/kernel/kernel.macho \
-               out/nabu/ipados-17.7.11-21H461/nabu/tree/build/native-prelink/native-owner-ufs-cpu-desktop-v9-hid-init-candidate.macho
-            cp out/nabu/ipados-17.7.11-21H461/nabu/kernel/kernel.json \
-               out/nabu/ipados-17.7.11-21H461/nabu/tree/build/native-prelink/native-owner-ufs-cpu-desktop-v9-hid-init-candidate.json
+          if [ -f out/nabu/kernel/kernel.macho ]; then
+            mkdir -p out/nabu/tree/build/native-prelink
+            cp out/nabu/kernel/kernel.macho \
+               out/nabu/tree/build/native-prelink/native-owner-mobile-graphics-candidate.macho
+            cp out/nabu/kernel/kernel.json \
+               out/nabu/tree/build/native-prelink/native-owner-mobile-graphics-candidate.json
+            cp out/nabu/kernel/kernel.macho \
+               out/nabu/tree/build/native-prelink/native-owner-ufs-cpu-desktop-v9-hid-init-candidate.macho
+            cp out/nabu/kernel/kernel.json \
+               out/nabu/tree/build/native-prelink/native-owner-ufs-cpu-desktop-v9-hid-init-candidate.json
             # Do not leave the bootstrap kernel where the artifact step would pick it up.
-            rm -f out/nabu/ipados-17.7.11-21H461/nabu/kernel/kernel.macho out/nabu/ipados-17.7.11-21H461/nabu/kernel/kernel.json
-            ls -l out/nabu/ipados-17.7.11-21H461/nabu/tree/build/native-prelink/ || true
+            rm -f out/nabu/kernel/kernel.macho out/nabu/kernel/kernel.json
+            ls -l out/nabu/tree/build/native-prelink/ || true
           else
             echo 'bootstrap kernel not produced; continuing'
           fi
@@ -208,7 +222,7 @@ jobs:
           # the ones that are not idempotent, and the `|| true` hid it -- leaving make to
           # build a half-patched tree. Build the tree that was actually assembled.
           ./unixnu build kernel
-          ls -lh out/nabu/ipados-17.7.11-21H461/nabu/kernel/ || true
+          ls -lh out/nabu/kernel/ || true
         timeout-minutes: 180
 
       # The documented pipeline is defconfig -> fetch -> tree -> ipsw fetch ->
@@ -223,14 +237,14 @@ jobs:
           cd UniXNU
           ./unixnu build payload --unique-chip-id 0x1 || true
           echo '--- payload output ---'
-          ls -lh out/nabu/ipados-17.7.11-21H461/nabu/payload/ 2>/dev/null || echo 'no payload dir'
-          find out/nabu/ipados-17.7.11-21H461/nabu/payload -maxdepth 2 -type f 2>/dev/null | head -20 || true
+          ls -lh out/nabu/payload/ 2>/dev/null || echo 'no payload dir'
+          find out/nabu/payload -maxdepth 2 -type f 2>/dev/null | head -20 || true
 
       - name: Verify early checkpoint marks
         if: always()
         run: |
           echo "=== injection records in build logs ==="
-          for f in UniXNU/out/nabu/ipados-17.7.11-21H461/nabu/logs/kernel.log UniXNU/out/nabu/ipados-17.7.11-21H461/nabu/logs/kernel-bootstrap.log; do
+          for f in UniXNU/out/nabu/logs/kernel.log UniXNU/out/nabu/logs/kernel-bootstrap.log; do
             if [ -f "$f" ]; then
               echo "--- $f"
               grep -a -E 'nabu pre-clean|marks inserted|WARN: mark' "$f" || echo "    (no mark record)"
@@ -243,27 +257,27 @@ jobs:
             echo "--- $k"
             ls -lh "$k"
             xcrun llvm-nm --defined-only "$k" 2>/dev/null | grep -i nabu_mark || echo "    (no nabu_mark symbol)"
-          done < <(find UniXNU/out/nabu/ipados-17.7.11-21H461/nabu/kernel -name '*.macho' 2>/dev/null | head -5)
-          [ "$found" = 1 ] || echo "(no mach-o in UniXNU/out/nabu/ipados-17.7.11-21H461/nabu/kernel)"
+          done < <(find UniXNU/out/nabu/kernel -name '*.macho' 2>/dev/null | head -5)
+          [ "$found" = 1 ] || echo "(no mach-o in UniXNU/out/nabu/kernel)"
 
       - name: Dump build log on failure
         if: failure()
         run: |
           echo "===== kernel.log (real build) ====="
-          tail -250 UniXNU/out/nabu/ipados-17.7.11-21H461/nabu/logs/kernel.log 2>/dev/null || echo "(missing)"
+          tail -250 UniXNU/out/nabu/logs/kernel.log 2>/dev/null || echo "(missing)"
           echo "===== kernel-bootstrap.log (record pass) ====="
-          tail -60 UniXNU/out/nabu/ipados-17.7.11-21H461/nabu/logs/kernel-bootstrap.log 2>/dev/null || echo "(missing)"
+          tail -60 UniXNU/out/nabu/logs/kernel-bootstrap.log 2>/dev/null || echo "(missing)"
           echo "===== bootstrap errors (full file scan) ====="
           grep -a -nE 'error:|Error [0-9]|\*\*\*|undefined symbol|No such file|cannot find' \
-            UniXNU/out/nabu/ipados-17.7.11-21H461/nabu/logs/kernel-bootstrap.log 2>/dev/null | head -25 || echo "(no error lines)"
+            UniXNU/out/nabu/logs/kernel-bootstrap.log 2>/dev/null | head -25 || echo "(no error lines)"
           echo "===== bootstrap log size / tail of make output ====="
-          wc -l UniXNU/out/nabu/ipados-17.7.11-21H461/nabu/logs/kernel-bootstrap.log 2>/dev/null
-          grep -a -nE 'make(\[[0-9]\])?:' UniXNU/out/nabu/ipados-17.7.11-21H461/nabu/logs/kernel-bootstrap.log 2>/dev/null | tail -10
+          wc -l UniXNU/out/nabu/logs/kernel-bootstrap.log 2>/dev/null
+          grep -a -nE 'make(\[[0-9]\])?:' UniXNU/out/nabu/logs/kernel-bootstrap.log 2>/dev/null | tail -10
           echo "===== where LDFILELIST is defined ====="
-          cd UniXNU/out/nabu/ipados-17.7.11-21H461/nabu/tree/.cache/xnu-work 2>/dev/null && \
+          cd UniXNU/out/nabu/tree/.cache/xnu-work 2>/dev/null && \
             grep -rn 'LDFILELIST' --include=Makefile* --include=*.cmd --include=*.def --include=*.top . 2>/dev/null | head -20
           echo "===== bsd filelist inputs present? ====="
-          cd "$GITHUB_WORKSPACE/UniXNU/out/nabu/ipados-17.7.11-21H461/nabu/tree/.cache/xnu-work" 2>/dev/null && {
+          cd "$GITHUB_WORKSPACE/UniXNU/out/nabu/tree/.cache/xnu-work" 2>/dev/null && {
             ls -la bsd/conf/ 2>/dev/null | head -10
             echo "--- resolved bsd sources ---"
             ls build/obj/DEVELOPMENT_ARM64_BCM2837/bsd/DEVELOPMENT/*.o 2>/dev/null | wc -l
@@ -275,9 +289,9 @@ jobs:
         with:
           name: kernel-nabu
           path: |
-            UniXNU/out/nabu/ipados-17.7.11-21H461/nabu/kernel/
-            UniXNU/out/nabu/ipados-17.7.11-21H461/nabu/payload/
-            UniXNU/out/nabu/ipados-17.7.11-21H461/nabu/logs/
+            UniXNU/out/nabu/kernel/
+            UniXNU/out/nabu/payload/
+            UniXNU/out/nabu/logs/
           if-no-files-found: warn
 
 
